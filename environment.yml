@@ -1,0 +1,11 @@
+name: stat-arb-session1
+channels:
+  - defaults
+dependencies:
+  - python=3.11
+  - pandas
+  - numpy
+  - pyarrow
+  - matplotlib
+  - seaborn
+  - scipy
