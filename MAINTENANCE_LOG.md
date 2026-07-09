@@ -73,3 +73,13 @@
 ### Next steps
 - Session 2 可基于 `clean_daily_panel.parquet` 做 universe selection 和 PCA。
 - 在 PCA 前应决定极端收益行的处理口径：直接过滤、winsorize、或按 ticker/date 进一步人工复核 corporate actions。
+
+### Follow-up report revision
+- 按 Session 1 homework 要求收窄 `reports/session1_validation_report.md`，只保留四个提交重点：
+  - missing data
+  - outliers
+  - return distribution
+  - toy strategy output
+- 修改 `scripts/run_session1.py` 的报告生成逻辑，避免下次重跑时恢复旧版报告结构。
+- 重新运行 `./.conda/bin/python scripts/run_session1.py` 成功。
+- 重新运行 `./.conda/bin/python -m py_compile scripts/run_session1.py src/data_cleaning.py src/backtester.py` 成功。

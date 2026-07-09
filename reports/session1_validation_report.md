@@ -1,34 +1,19 @@
 # Session 1 Validation Report
 
-## Scope
+## Missing Data
 
-Built a daily equity panel from the provided 1-hour OHLCV data, attached sector and shares-outstanding data, constructed daily returns/forward returns/liquidity/volatility fields, and tested a transparent target-weight backtester with a dummy equal-weight long-short signal.
-
-The raw OHLCV files contain pre-market and after-hours bars. The daily panel uses America/New_York regular-session hourly bars with hours 09:00 through 15:00. For early-close days, the expected bar count is date-specific; a ticker is marked incomplete only when it has fewer bars than the date's maximum.
-
-Split-like price jumps are detected from close-to-close ratios near common split/reverse-split ratios. Raw prices are preserved; adjusted OHLC fields are used for returns. Market capitalization and dollar volume use raw close because shares outstanding are actual historical shares.
-
-## Dataset Diagnostics
+Coverage of the cleaned daily panel:
 
 | index | value |
 | --- | --- |
 | raw_hourly_rows | 3138469 |
-| daily_rows | 403015 |
+| daily_panel_rows | 403015 |
 | symbols | 503 |
 | dates | 817 |
 | date_min | 2023-03-28 |
 | date_max | 2026-06-30 |
-| split_events | 26 |
-| extreme_raw_returns | 202 |
-| extreme_clean_returns | 176 |
-| incomplete_symbol_days | 4297 |
-| zero_volume_days | 0 |
-| missing_price_days | 0 |
-| bad_ohlc_days | 0 |
-| stale_close_days | 0 |
-| shares_missing_days | 0 |
 
-## Data Quality Flags
+Missing and data-quality flags. `incomplete_symbol_day_flag` means a ticker had fewer regular-session hourly bars than the date's maximum bar count. `partial_market_day_flag` marks early-close or otherwise short market days.
 
 | index | rows | pct_rows |
 | --- | --- | --- |
@@ -38,49 +23,43 @@ Split-like price jumps are detected from close-to-close ratios near common split
 | incomplete_symbol_day_flag | 4297 | 0.0106621 |
 | partial_market_day_flag | 2454 | 0.0060891 |
 | stale_close_flag | 0 | 0 |
+| shares_outstanding_missing_flag | 0 | 0 |
+
+Missing values in key final-panel fields. Return, ADV, and volatility fields are expected to have startup-window NaNs and NaNs where a row was excluded by cleaning flags.
+
+| index | missing_rows | pct_rows |
+| --- | --- | --- |
+| raw_open | 0 | 0 |
+| raw_high | 0 | 0 |
+| raw_low | 0 | 0 |
+| raw_close | 0 | 0 |
+| open | 0 | 0 |
+| high | 0 | 0 |
+| low | 0 | 0 |
+| close | 0 | 0 |
+| volume | 0 | 0 |
+| shares_outstanding | 0 | 0 |
+| market_cap | 0 | 0 |
+| dollar_volume | 0 | 0 |
+| ret_1d_clean | 4974 | 0.012342 |
+| fwd_ret_1d_clean | 4974 | 0.012342 |
+| adv_20d | 4516 | 0.0112055 |
+| adv_60d | 14528 | 0.0360483 |
+| vol_20d | 5017 | 0.0124487 |
+| vol_60d | 15028 | 0.0372889 |
+
+## Outliers
+
+Outlier and corporate-action-related counts. Split-like events are detected from close-to-close ratios near common split or reverse-split ratios. Remaining extreme returns are flagged and excluded from `ret_1d_clean` rather than silently overwritten.
+
+| index | rows | pct_rows |
+| --- | --- | --- |
 | split_event_flag | 26 | 6.45137e-05 |
 | extreme_raw_return_flag | 202 | 0.000501222 |
 | extreme_return_flag | 176 | 0.000436708 |
-| shares_outstanding_missing_flag | 0 | 0 |
+| unclean_return_rows | 4473 | 0.0110988 |
 
-## Sector Coverage
-
-| gics_sector | tickers |
-| --- | --- |
-| Industrials | 81 |
-| Financials | 76 |
-| Information Technology | 74 |
-| Health Care | 59 |
-| Consumer Discretionary | 47 |
-| Consumer Staples | 34 |
-| Utilities | 31 |
-| Real Estate | 31 |
-| Materials | 26 |
-| Communication Services | 23 |
-| Energy | 21 |
-
-## Clean Return Distribution
-
-| index | ret_1d_clean |
-| --- | --- |
-| count | 398041 |
-| mean | 0.000693739 |
-| std | 0.0203179 |
-| min | -0.19991 |
-| 0.1% | -0.116096 |
-| 0.5% | -0.0728405 |
-| 1% | -0.0564302 |
-| 5% | -0.0285883 |
-| 50% | 0.000692361 |
-| 95% | 0.0297351 |
-| 99% | 0.0584371 |
-| 99.5% | 0.0754255 |
-| 99.9% | 0.12715 |
-| max | 0.199411 |
-
-Figure: `reports/session1_return_distribution.png`
-
-## Largest Remaining Absolute Returns
+Largest remaining absolute adjusted returns before the clean-return filter is applied:
 
 | date | symbol | raw_close | close | raw_ret_1d | ret_1d | detected_split_factor | split_event_flag | extreme_return_flag |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -105,7 +84,30 @@ Figure: `reports/session1_return_distribution.png`
 | 2025-08-13 00:00:00 | PSKY | 15 | 15 | 0.36612 | 0.36612 | 1 | False | True |
 | 2024-01-19 00:00:00 | SMCI | 423.79 | 42.379 | 0.360831 | 0.360831 | 1 | False | True |
 
-## Toy Strategy
+## Return Distribution
+
+Distribution of `ret_1d_clean` compared with raw close-to-close returns. The clean series excludes incomplete rows, bad OHLC rows, zero-volume rows, and returns beyond the configured extreme-return threshold.
+
+| index | ret_1d_clean | raw_ret_1d |
+| --- | --- | --- |
+| count | 398041 | 402512 |
+| mean | 0.000693739 | 0.000734857 |
+| std | 0.0203179 | 0.0303954 |
+| min | -0.19991 | -0.979939 |
+| 0.1% | -0.116096 | -0.125355 |
+| 0.5% | -0.0728405 | -0.0737143 |
+| 1% | -0.0564302 | -0.0567095 |
+| 5% | -0.0285883 | -0.0285056 |
+| 50% | 0.000692361 | 0.000738641 |
+| 95% | 0.0297351 | 0.0296828 |
+| 99% | 0.0584371 | 0.0588024 |
+| 99.5% | 0.0754255 | 0.0764507 |
+| 99.9% | 0.12715 | 0.138519 |
+| max | 0.199411 | 12.6089 |
+
+Figure: `reports/session1_return_distribution.png`
+
+## Toy Strategy Output
 
 Dummy signal: one-day reversal score `-ret_1d_clean`, constructed on signal date t and applied to forward return t+1. The highest 20% scores are long and the lowest 20% are short, with gross exposure near 1.0 and net exposure near 0. Transaction cost placeholder is set to 1 bp per unit turnover.
 
@@ -142,10 +144,3 @@ Dummy signal: one-day reversal score `-ret_1d_clean`, constructed on signal date
 | 2023-04-26 00:00:00 | 2023-04-25 00:00:00 | 2023-04-26 00:00:00 | 0.00502994 | 0.0048789 | 1.51042 | 1 | 0 | 0 |
 
 Figures: `reports/session1_toy_equity_curve.png`, `reports/session1_toy_exposure.png`
-
-## Known Limitations
-
-- The split adjustment is rule-based. Remaining extreme returns are flagged rather than silently deleted.
-- The supplied data appears survivorship-biased because it is a current S&P 500-style constituent list over historical dates.
-- Transaction costs are a placeholder only; realistic cost modeling is reserved for a later session.
-- The toy strategy is for infrastructure validation, not alpha evidence.

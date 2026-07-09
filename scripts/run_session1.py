@@ -80,24 +80,58 @@ def build_validation_report(
     daily_bt: pd.DataFrame,
     bt_summary: dict[str, float],
 ) -> str:
-    flags = [
+    missing_flags = [
         "missing_price_flag",
         "bad_ohlc_flag",
         "zero_volume_flag",
         "incomplete_symbol_day_flag",
         "partial_market_day_flag",
         "stale_close_flag",
+        "shares_outstanding_missing_flag",
+    ]
+    missing_flag_summary = panel[missing_flags].sum().rename("rows").to_frame()
+    missing_flag_summary["pct_rows"] = missing_flag_summary["rows"] / len(panel)
+
+    key_cols = [
+        "raw_open",
+        "raw_high",
+        "raw_low",
+        "raw_close",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "shares_outstanding",
+        "market_cap",
+        "dollar_volume",
+        "ret_1d_clean",
+        "fwd_ret_1d_clean",
+        "adv_20d",
+        "adv_60d",
+        "vol_20d",
+        "vol_60d",
+    ]
+    missing_values = panel[key_cols].isna().sum().rename("missing_rows").to_frame()
+    missing_values["pct_rows"] = missing_values["missing_rows"] / len(panel)
+
+    outlier_flags = [
         "split_event_flag",
         "extreme_raw_return_flag",
         "extreme_return_flag",
-        "shares_outstanding_missing_flag",
     ]
-    flag_summary = panel[flags].sum().rename("rows").to_frame()
-    flag_summary["pct_rows"] = flag_summary["rows"] / len(panel)
+    outlier_summary = panel[outlier_flags].sum().rename("rows").to_frame()
+    outlier_summary["pct_rows"] = outlier_summary["rows"] / len(panel)
+    outlier_summary.loc["unclean_return_rows", "rows"] = int((~panel["clean_return_flag"]).sum())
+    outlier_summary.loc["unclean_return_rows", "pct_rows"] = float((~panel["clean_return_flag"]).mean())
 
     returns = panel["ret_1d_clean"].dropna()
     return_summary = returns.describe(percentiles=[0.001, 0.005, 0.01, 0.05, 0.5, 0.95, 0.99, 0.995, 0.999]).to_frame(
         "ret_1d_clean"
+    )
+    raw_returns = panel["raw_ret_1d"].dropna()
+    return_summary["raw_ret_1d"] = raw_returns.describe(
+        percentiles=[0.001, 0.005, 0.01, 0.05, 0.5, 0.95, 0.99, 0.995, 0.999]
     )
 
     outliers = (
@@ -120,14 +154,6 @@ def build_validation_report(
         .head(20)
     )
 
-    sector_counts = (
-        panel.reset_index()[["symbol", "gics_sector"]]
-        .drop_duplicates()
-        .value_counts("gics_sector")
-        .rename("tickers")
-        .to_frame()
-    )
-
     bt_summary_df = pd.Series(bt_summary, name="value").to_frame()
     bt_head = daily_bt[
         [
@@ -142,43 +168,56 @@ def build_validation_report(
         ]
     ].head(10)
 
-    diagnostics_df = pd.Series(diagnostics, name="value").to_frame()
+    coverage = pd.DataFrame(
+        {
+            "value": {
+                "raw_hourly_rows": diagnostics["raw_hourly_rows"],
+                "daily_panel_rows": diagnostics["daily_rows"],
+                "symbols": diagnostics["symbols"],
+                "dates": diagnostics["dates"],
+                "date_min": diagnostics["date_min"],
+                "date_max": diagnostics["date_max"],
+            }
+        }
+    )
 
     return "\n".join(
         [
             "# Session 1 Validation Report",
             "",
-            "## Scope",
+            "## Missing Data",
             "",
-            "Built a daily equity panel from the provided 1-hour OHLCV data, attached sector and shares-outstanding data, constructed daily returns/forward returns/liquidity/volatility fields, and tested a transparent target-weight backtester with a dummy equal-weight long-short signal.",
+            "Coverage of the cleaned daily panel:",
             "",
-            "The raw OHLCV files contain pre-market and after-hours bars. The daily panel uses America/New_York regular-session hourly bars with hours 09:00 through 15:00. For early-close days, the expected bar count is date-specific; a ticker is marked incomplete only when it has fewer bars than the date's maximum.",
+            write_markdown_table(coverage),
             "",
-            "Split-like price jumps are detected from close-to-close ratios near common split/reverse-split ratios. Raw prices are preserved; adjusted OHLC fields are used for returns. Market capitalization and dollar volume use raw close because shares outstanding are actual historical shares.",
+            "Missing and data-quality flags. `incomplete_symbol_day_flag` means a ticker had fewer regular-session hourly bars than the date's maximum bar count. `partial_market_day_flag` marks early-close or otherwise short market days.",
             "",
-            "## Dataset Diagnostics",
+            write_markdown_table(missing_flag_summary),
             "",
-            write_markdown_table(diagnostics_df),
+            "Missing values in key final-panel fields. Return, ADV, and volatility fields are expected to have startup-window NaNs and NaNs where a row was excluded by cleaning flags.",
             "",
-            "## Data Quality Flags",
+            write_markdown_table(missing_values),
             "",
-            write_markdown_table(flag_summary),
+            "## Outliers",
             "",
-            "## Sector Coverage",
+            "Outlier and corporate-action-related counts. Split-like events are detected from close-to-close ratios near common split or reverse-split ratios. Remaining extreme returns are flagged and excluded from `ret_1d_clean` rather than silently overwritten.",
             "",
-            write_markdown_table(sector_counts),
+            write_markdown_table(outlier_summary),
             "",
-            "## Clean Return Distribution",
+            "Largest remaining absolute adjusted returns before the clean-return filter is applied:",
+            "",
+            write_markdown_table(outliers, index=False),
+            "",
+            "## Return Distribution",
+            "",
+            "Distribution of `ret_1d_clean` compared with raw close-to-close returns. The clean series excludes incomplete rows, bad OHLC rows, zero-volume rows, and returns beyond the configured extreme-return threshold.",
             "",
             write_markdown_table(return_summary),
             "",
             "Figure: `reports/session1_return_distribution.png`",
             "",
-            "## Largest Remaining Absolute Returns",
-            "",
-            write_markdown_table(outliers, index=False),
-            "",
-            "## Toy Strategy",
+            "## Toy Strategy Output",
             "",
             "Dummy signal: one-day reversal score `-ret_1d_clean`, constructed on signal date t and applied to forward return t+1. The highest 20% scores are long and the lowest 20% are short, with gross exposure near 1.0 and net exposure near 0. Transaction cost placeholder is set to 1 bp per unit turnover.",
             "",
@@ -191,13 +230,6 @@ def build_validation_report(
             write_markdown_table(bt_head, index=True),
             "",
             "Figures: `reports/session1_toy_equity_curve.png`, `reports/session1_toy_exposure.png`",
-            "",
-            "## Known Limitations",
-            "",
-            "- The split adjustment is rule-based. Remaining extreme returns are flagged rather than silently deleted.",
-            "- The supplied data appears survivorship-biased because it is a current S&P 500-style constituent list over historical dates.",
-            "- Transaction costs are a placeholder only; realistic cost modeling is reserved for a later session.",
-            "- The toy strategy is for infrastructure validation, not alpha evidence.",
             "",
         ]
     )
